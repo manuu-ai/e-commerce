@@ -1,0 +1,412 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["analytics", "catalog", "email", "identity", "orders", "payments"]
+}
+
+model daily_rollups {
+  day    DateTime @db.Date
+  metric String
+  dim    String   @default("")
+  value  BigInt   @default(0)
+
+  @@id([day, metric, dim])
+  @@schema("analytics")
+}
+
+/// This table is a partition table and requires additional setup for migrations. Visit https://pris.ly/d/partition-tables for more info.
+model events {
+  event_id       String   @db.Uuid
+  topic          String
+  order_id       String
+  occurred_at    DateTime @db.Timestamptz(6)
+  payload        Json
+  correlation_id String
+
+  @@id([event_id, occurred_at])
+  @@schema("analytics")
+}
+
+model analytics_processed_events {
+  event_id String   @id @db.Uuid
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("processed_events")
+  @@schema("analytics")
+}
+
+model collections {
+  id       String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name     String
+  slug     String     @unique
+  products products[]
+
+  @@schema("catalog")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model inventory {
+  variant_id    String   @id @db.Uuid
+  on_hand       Int
+  reserved      Int      @default(0)
+  low_threshold Int      @default(5)
+  variants      variants @relation(fields: [variant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@schema("catalog")
+}
+
+model catalog_outbox {
+  id           BigInt    @id @default(autoincrement())
+  event_id     String    @unique @db.Uuid
+  topic        String
+  key          String
+  body         String
+  published_at DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("outbox")
+  @@schema("catalog")
+}
+
+model catalog_processed_events {
+  event_id String   @id @db.Uuid
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("processed_events")
+  @@schema("catalog")
+}
+
+model products {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  collection_id String?      @db.Uuid
+  name          String
+  slug          String       @unique
+  description   String       @default("")
+  image_url     String?
+  active        Boolean      @default(true)
+  created_at    DateTime     @default(now()) @db.Timestamptz(6)
+  collections   collections? @relation(fields: [collection_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  variants      variants[]
+
+  @@schema("catalog")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model reservations {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id   String
+  user_id    String
+  variant_id String   @db.Uuid
+  qty        Int
+  status     String
+  expires_at DateTime @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  variants   variants @relation(fields: [variant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([order_id, variant_id])
+  @@index([status, expires_at])
+  @@schema("catalog")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model variants {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  product_id   String         @db.Uuid
+  sku          String         @unique
+  size         String
+  colour       String
+  price_cents  Int
+  currency     String         @default("USD") @db.Char(3)
+  inventory    inventory?
+  reservations reservations[]
+  products     products       @relation(fields: [product_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([product_id, size, colour])
+  @@schema("catalog")
+}
+
+model order_contacts {
+  order_id String  @id
+  email    String
+  user_id  String?
+
+  @@schema("email")
+}
+
+model email_outbox {
+  id           BigInt    @id @default(autoincrement())
+  event_id     String    @unique @db.Uuid
+  topic        String
+  key          String
+  body         String
+  published_at DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("outbox")
+  @@schema("email")
+}
+
+model email_processed_events {
+  event_id String   @id @db.Uuid
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("processed_events")
+  @@schema("email")
+}
+
+model sent_emails {
+  id              BigInt   @id @default(autoincrement())
+  order_id        String
+  template        String
+  to_email        String
+  source_event_id String   @db.Uuid
+  sent_at         DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([source_event_id, template])
+  @@schema("email")
+}
+
+model audit_log {
+  id             BigInt   @id @default(autoincrement())
+  actor          String
+  action         String
+  target         String?
+  meta           Json?
+  correlation_id String?
+  at             DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("identity")
+}
+
+model login_attempts {
+  key          String    @id
+  failures     Int       @default(0)
+  locked_until DateTime? @db.Timestamptz(6)
+
+  @@schema("identity")
+}
+
+model refresh_tokens {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  family_id  String   @db.Uuid
+  user_id    String   @db.Uuid
+  token_hash String   @unique
+  used       Boolean  @default(false)
+  revoked    Boolean  @default(false)
+  expires_at DateTime @db.Timestamptz(6)
+  mfa        Boolean  @default(false)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("identity")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model users {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email          String           @unique
+  password_hash  String
+  role           String           @default("customer")
+  mfa_secret     String?
+  created_at     DateTime         @default(now()) @db.Timestamptz(6)
+  refresh_tokens refresh_tokens[]
+
+  @@schema("identity")
+}
+
+model coupon_redemptions {
+  code     String
+  order_id String @unique @db.Uuid
+
+  @@id([code, order_id])
+  @@schema("orders")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model coupons {
+  code        String    @id
+  percent_off Int
+  expires_at  DateTime? @db.Timestamptz(6)
+  max_uses    Int
+  used        Int       @default(0)
+
+  @@schema("orders")
+}
+
+model idempotency_keys {
+  key        String
+  user_id    String
+  scope      String
+  body_hash  String
+  response   Json?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([scope, user_id, key])
+  @@schema("orders")
+}
+
+model order_events {
+  id              BigInt   @id @default(autoincrement())
+  order_id        String   @db.Uuid
+  from_status     String?
+  to_status       String
+  reason          String?
+  actor           String?
+  source_event_id String?
+  at              DateTime @default(now()) @db.Timestamptz(6)
+  orders          orders   @relation(fields: [order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("orders")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model order_items {
+  order_id         String @db.Uuid
+  variant_id       String
+  product_name     String
+  sku              String
+  qty              Int
+  unit_price_cents Int
+  orders           orders @relation(fields: [order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([order_id, variant_id])
+  @@schema("orders")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model orders {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String
+  email          String
+  status         String
+  subtotal_cents Int
+  discount_cents Int            @default(0)
+  total_cents    Int
+  currency       String         @db.Char(3)
+  coupon_code    String?
+  payment_id     String?
+  address        Json
+  created_at     DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime       @default(now()) @db.Timestamptz(6)
+  order_events   order_events[]
+  order_items    order_items[]
+
+  @@index([status, created_at])
+  @@index([user_id, created_at(sort: Desc)])
+  @@schema("orders")
+}
+
+model orders_outbox {
+  id           BigInt    @id @default(autoincrement())
+  event_id     String    @unique @db.Uuid
+  topic        String
+  key          String
+  body         String
+  published_at DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("outbox")
+  @@schema("orders")
+}
+
+model orders_processed_events {
+  event_id String   @id @db.Uuid
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("processed_events")
+  @@schema("orders")
+}
+
+model quarantine {
+  id       BigInt   @id @default(autoincrement())
+  event_id String?
+  order_id String?
+  reason   String
+  event    Json?
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("orders")
+}
+
+model payments_outbox {
+  id           BigInt    @id @default(autoincrement())
+  event_id     String    @unique @db.Uuid
+  topic        String
+  key          String
+  body         String
+  published_at DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("outbox")
+  @@schema("payments")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model payments {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id        String
+  user_id         String
+  provider        String
+  provider_ref    String?   @unique
+  amount_cents    Int
+  currency        String    @db.Char(3)
+  status          String
+  captured_cents  Int       @default(0)
+  refunded_cents  Int       @default(0)
+  idempotency_key String    @unique
+  body_hash       String
+  client_secret   String?
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  refunds         refunds[]
+
+  @@index([order_id])
+  @@schema("payments")
+}
+
+model payments_processed_events {
+  event_id String   @id @db.Uuid
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("processed_events")
+  @@schema("payments")
+}
+
+model reconcile_reports {
+  id         BigInt   @id @default(autoincrement())
+  ran_at     DateTime @default(now()) @db.Timestamptz(6)
+  checked    Int
+  mismatches Json
+
+  @@schema("payments")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model refunds {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payment_id      String   @db.Uuid
+  amount_cents    Int
+  status          String
+  idempotency_key String   @unique
+  body_hash       String
+  restock         Boolean  @default(true)
+  provider_ref    String?
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  payments        payments @relation(fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("payments")
+}
+
+model webhook_events {
+  provider_event_id String   @id
+  provider          String
+  type              String
+  raw               String
+  outcome           String?
+  received_at       DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("payments")
+}

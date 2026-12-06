@@ -1,0 +1,7 @@
+global: { scrape_interval: 15s }
+rule_files: [alerts.yml]
+scrape_configs:
+  - job_name: platform
+    metrics_path: /metrics
+    # /metrics requires a service token in prod: use bearer_token_file minted for the 'prometheus' principal
+    static_configs: [{ targets: ["gateway:4000", "api:4001", "email:4002", "analytics:4003"] }]

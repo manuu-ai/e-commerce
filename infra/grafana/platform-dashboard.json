@@ -1,0 +1,6 @@
+{"title":"Platform","schemaVersion":39,"panels":[
+{"type":"stat","title":"Paid but order not PAID","gridPos":{"x":0,"y":0,"w":6,"h":4},"targets":[{"expr":"paid_but_order_not_paid"}]},
+{"type":"timeseries","title":"DLQ messages","gridPos":{"x":6,"y":0,"w":9,"h":8},"targets":[{"expr":"sum by (topic) (increase(dlq_messages_total[5m]))"}]},
+{"type":"timeseries","title":"Payments ok/failed","gridPos":{"x":15,"y":0,"w":9,"h":8},"targets":[{"expr":"sum(rate(payment_success_total[5m]))"},{"expr":"sum(rate(payment_failed_total[5m]))"}]},
+{"type":"timeseries","title":"p95 latency","gridPos":{"x":0,"y":8,"w":12,"h":8},"targets":[{"expr":"histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))"}]},
+{"type":"timeseries","title":"Auth failures / quarantined / bad webhooks","gridPos":{"x":12,"y":8,"w":12,"h":8},"targets":[{"expr":"sum(rate(auth_failures_total[5m]))"},{"expr":"sum(rate(quarantined_events_total[5m]))"},{"expr":"sum(rate(webhook_signature_failures_total[5m]))"}]}]}

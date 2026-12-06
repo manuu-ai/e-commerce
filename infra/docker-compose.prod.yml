@@ -1,0 +1,14 @@
+# Production-shaped topology. Only the gateway publishes a port; everything else is on an internal network.
+# Not executed in the authoring sandbox (no Docker there) - see REPORT.md.
+x-svc: &svc { build: { context: .., args: {} }, read_only: true, tmpfs: [/tmp], security_opt: ["no-new-privileges:true"], cap_drop: [ALL], env_file: ../.env, restart: unless-stopped, networks: [internal] }
+services:
+  gateway:   { <<: *svc, build: { context: .., args: { SERVICE: gateway } },   ports: ["4000:4000"], networks: [edge, internal], environment: { PORT: "4000" } }
+  api:       { <<: *svc, build: { context: .., args: { SERVICE: api } },       environment: { PORT: "4001" }, depends_on: [postgres, redis, redpanda] }
+  email:     { <<: *svc, build: { context: .., args: { SERVICE: email } },     environment: { PORT: "4002" } }
+  analytics: { <<: *svc, build: { context: .., args: { SERVICE: analytics } }, environment: { PORT: "4003" } }
+  postgres:  { image: "postgres:16", networks: [internal], volumes: ["pg:/var/lib/postgresql/data"], environment: { POSTGRES_PASSWORD_FILE: /run/secrets/pg }, secrets: [pg] }
+  redis:     { image: "redis:7", networks: [internal], command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"] }
+  redpanda:  { image: "redpandadata/redpanda:latest", networks: [internal], command: ["redpanda","start","--smp","1","--overprovisioned","--kafka-addr","internal://0.0.0.0:9092"] }
+networks: { edge: {}, internal: { internal: true } }
+volumes: { pg: {} }
+secrets: { pg: { file: ./secrets/pg } }

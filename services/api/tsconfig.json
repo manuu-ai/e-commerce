@@ -1,0 +1,1 @@
+{ "extends": "../../tsconfig.base.json", "compilerOptions": { "jsx": "react-jsx", "lib": ["esnext","dom"], "experimentalDecorators": true, "emitDecoratorMetadata": true }, "include": ["src","test"] }

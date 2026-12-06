@@ -1,0 +1,3 @@
+{ "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "jsx": "preserve", "lib": ["dom","esnext"], "allowJs": true, "incremental": true, "plugins": [{ "name": "next" }], "module": "esnext" },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"], "exclude": ["node_modules"] }

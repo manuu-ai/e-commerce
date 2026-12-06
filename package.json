@@ -1,0 +1,36 @@
+{
+  "name": "clothing-platform",
+  "private": true,
+  "packageManager": "pnpm@12.15.0",
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "gen:env": "tsx scripts/gen-env.mts",
+    "migrate": "tsx scripts/migrate.mts",
+    "dev:all": "cd services/api && tsx src/dev-all.ts",
+    "test:all": "pnpm -r test",
+    "coverage": "pnpm --filter @platform/api exec vitest run --coverage",
+    "kafka:setup": "tsx scripts/kafka-setup.mts",
+    "postinstall": "pnpm --filter @platform/api exec prisma generate"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.0",
+    "eslint": "^9.15.0",
+    "tsx": "^4.19.0",
+    "turbo": "^2.3.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.15.0",
+    "vitest": "^3.2.6"
+  },
+  "dependencies": {
+    "@platform/kit": "workspace:*",
+    "pg": "^8.13.0"
+  }
+}

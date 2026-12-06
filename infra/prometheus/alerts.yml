@@ -1,0 +1,44 @@
+groups:
+- name: platform
+  rules:
+  - alert: PaidButOrderNotPaid
+    expr: paid_but_order_not_paid > 0
+    for: 2m
+    labels: { severity: page }
+    annotations: { summary: "Money captured but order not PAID", runbook: "docs/runbooks/paid-but-not-paid.md" }
+  - alert: DlqNotEmpty
+    expr: increase(dlq_messages_total[10m]) > 0
+    labels: { severity: warn }
+    annotations: { summary: "Messages landed in a DLQ", runbook: "docs/runbooks/dlq.md" }
+  - alert: DlqDepthHigh
+    expr: sum(increase(dlq_messages_total[1h])) > 20
+    labels: { severity: page }
+    annotations: { summary: "DLQ growth > 20/h", runbook: "docs/runbooks/dlq.md" }
+  - alert: PaymentFailureRateHigh
+    expr: sum(rate(payment_failed_total[10m])) / clamp_min(sum(rate(payment_success_total[10m])) + sum(rate(payment_failed_total[10m])), 0.001) > 0.3
+    for: 10m
+    labels: { severity: page }
+    annotations: { summary: "Payment failure rate > 30%", runbook: "docs/runbooks/payment-failures.md" }
+  - alert: WebhookSignatureFailures
+    expr: increase(webhook_signature_failures_total[5m]) > 5
+    labels: { severity: page }
+    annotations: { summary: "Possible webhook forgery attempt", runbook: "docs/runbooks/security-alerts.md" }
+  - alert: QuarantinedEvents
+    expr: increase(quarantined_events_total[5m]) > 0
+    labels: { severity: page }
+    annotations: { summary: "Event with invalid signature / money mismatch quarantined", runbook: "docs/runbooks/security-alerts.md" }
+  - alert: AuthFailureSpike
+    expr: sum(rate(auth_failures_total[5m])) > 5
+    for: 5m
+    labels: { severity: warn }
+    annotations: { summary: "Credential stuffing suspected", runbook: "docs/runbooks/security-alerts.md" }
+  - alert: ConsumerLag
+    expr: kafka_consumergroup_lag > 1000   # from kafka/redpanda exporter
+    for: 5m
+    labels: { severity: page }
+    annotations: { summary: "Consumer lag > 1000 for 5m", runbook: "docs/runbooks/consumer-lag.md" }
+  - alert: ApiLatencyP95
+    expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 1
+    for: 10m
+    labels: { severity: warn }
+    annotations: { summary: "p95 latency > 1s" }

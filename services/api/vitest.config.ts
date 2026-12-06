@@ -1,0 +1,2 @@
+import { defineConfig } from "vitest/config";
+export default defineConfig({ test: { testTimeout: 30000, hookTimeout: 60000, include: ["test/**/*.test.ts"], coverage: { provider: "v8", reporter: ["text-summary", "json-summary"], exclude: ["src/main.ts","src/dev-all.ts","../*/src/main.ts","../../packages/kit/src/boot.ts","../../packages/kit/src/keys.ts"], thresholds: { statements: 85, lines: 85, functions: 80, branches: 75 }, include: ["src/**", "../email/src/**", "../analytics/src/**", "../gateway/src/**", "../../packages/kit/src/**"] } } });

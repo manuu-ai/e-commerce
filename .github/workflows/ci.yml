@@ -1,0 +1,106 @@
+name: ci
+on: { push: { branches: [main] }, pull_request: {} }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres: { image: "postgres:16", env: { POSTGRES_PASSWORD: postgres }, ports: ["5432:5432"], options: >- --health-cmd pg_isready --health-interval 5s --health-retries 10 }
+      redis: { image: "redis:7", ports: ["6379:6379"] }
+    env: { TEST_ADMIN_URL: "postgresql://postgres:postgres@127.0.0.1:5432/postgres" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12.15.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm --filter @platform/api exec prisma generate
+      - run: pnpm -r typecheck
+      - run: pnpm -r lint
+      - run: pnpm -r test
+      - run: pnpm coverage        # thresholds in services/api/vitest.config.ts
+      - run: pnpm audit --audit-level high
+      - uses: actions/upload-artifact@v4
+        with: { name: coverage, path: services/api/coverage }
+  e2e:
+    needs: test
+    runs-on: ubuntu-latest
+    services: { postgres: { image: "postgres:16", env: { POSTGRES_PASSWORD: postgres }, ports: ["5432:5432"] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12.15.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm --filter @platform/api exec prisma generate && npx playwright install --with-deps chromium
+      - run: (pnpm dev:all & pnpm --filter @platform/web dev & npx wait-on tcp:4000 http://localhost:3000 && npx playwright test)
+  mutation:
+    needs: test
+    runs-on: ubuntu-latest
+    services: { postgres: { image: "postgres:16", env: { POSTGRES_PASSWORD: postgres }, ports: ["5432:5432"] } }
+    env: { TEST_ADMIN_URL: "postgresql://postgres:postgres@127.0.0.1:5432/postgres" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12.15.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm --filter @platform/api exec prisma generate && pnpm add -Dw @stryker-mutator/core @stryker-mutator/vitest-runner
+      - run: npx stryker run   # fails below 80%
+  security:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+      - uses: aquasecurity/trivy-action@master
+        with: { scan-type: fs, severity: "HIGH,CRITICAL", exit-code: "1", ignore-unfixed: true }
+      - uses: github/codeql-action/init@v3
+        with: { languages: javascript-typescript }
+      - uses: github/codeql-action/analyze@v3
+      - run: pipx install semgrep && semgrep --config p/typescript --config p/owasp-top-ten --error
+      - run: bash scripts/ssrf-guard.sh
+  dast:
+    needs: [test]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    services: { postgres: { image: "postgres:16", env: { POSTGRES_PASSWORD: postgres }, ports: ["5432:5432"] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12.15.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm --filter @platform/api exec prisma generate && (pnpm dev:all &) && sleep 20
+      - uses: zaproxy/action-baseline@v0.12.0
+        with: { target: "http://localhost:4000", fail_action: true }
+  image:
+    needs: [test, security]
+    runs-on: ubuntu-latest
+    strategy: { matrix: { service: [api, gateway, email, analytics] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg SERVICE=${{ matrix.service }} -t clothing-${{ matrix.service }}:${{ github.sha }} .
+      - uses: aquasecurity/trivy-action@master
+        with: { image-ref: "clothing-${{ matrix.service }}:${{ github.sha }}", severity: "HIGH,CRITICAL", exit-code: "1" }
+  kafka-real:
+    # Real broker: Apache Kafka KRaft + SASL/SCRAM + ACLs (not Redpanda). Never executed in CI yet; the same steps were run by hand in the build sandbox.
+    runs-on: ubuntu-latest
+    services:
+      postgres: { image: "postgres:16", env: { POSTGRES_PASSWORD: postgres }, ports: ["5432:5432"], options: >- --health-cmd pg_isready --health-interval 5s --health-retries 10 }
+    env: { TEST_ADMIN_URL: "postgresql://postgres:postgres@127.0.0.1:5432/postgres", KAFKA_TEST_BROKERS: "127.0.0.1:9092" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12.15.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: pnpm install --frozen-lockfile && pnpm --filter @platform/api exec prisma generate
+      - run: |
+          curl -fsSL https://archive.apache.org/dist/kafka/3.7.1/kafka_2.13-3.7.1.tgz | tar xz -C "$RUNNER_TEMP"
+          KAFKA_HOME="$RUNNER_TEMP/kafka_2.13-3.7.1" infra/kafka/start-local-kafka.sh
+      - run: KAFKA_BROKERS=127.0.0.1:9092 KAFKA_ADMIN_USER=admin KAFKA_ADMIN_PASSWORD=admin-secret pnpm kafka:setup && sleep 10
+      - run: pnpm --filter @platform/api exec vitest run test/kafka-real.test.ts

@@ -1,0 +1,24 @@
+{
+  "name": "@platform/analytics",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint src",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@platform/config": "workspace:*",
+    "@platform/contracts": "workspace:*",
+    "@platform/kit": "workspace:*",
+    "jose": "^5.9.0",
+    "pg": "^8.13.0",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.0"
+  }
+}
